@@ -12,15 +12,21 @@ const SCHEMA = [
     ['endereco', 'Endereço (Rua/Avenida)', 'text', 'full'],
     ['numero', 'Número'],
     ['complemento', 'Complemento (Sala, Apto, Casa)'],
+    ['ponto_referencia', 'Ponto de referência', 'text', 'full'],
     ['bairro', 'Bairro'],
     ['cidade', 'Cidade'],
-    ['uf', 'Estado (UF)', 'select', '', ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO']]
+    ['uf', 'Estado (UF)', 'select', '', ['MA','PA']]
+  ]],
+  ['Informações do Recebedor', [
+    ['recebedor', 'Recebedor / Pessoa responsável', 'text'],
+    ['telefone', 'Número de telefone', 'tel']
   ]]
 ];
 
 const REQ = [
   'cod_cliente', 'razao_social', 'doc', 
-  'cep', 'endereco', 'numero', 'bairro', 'cidade', 'uf'
+  'cep', 'endereco', 'numero', 'bairro', 'cidade', 'uf',
+  'recebedor', 'telefone'
 ];
 
 /* ==========================================================================
@@ -121,6 +127,13 @@ function validateForm() {
     if (!getValue(id)) setBad(id, 'Campo obrigatório');
   });
 
+  const cepDigits = onlyDigits(getValue('cep'));
+  if (cepDigits && cepDigits.length !== 8) {
+    setBad('cep', 'CEP incompleto');
+  } else if (cepStatus && cepStatus.digits === cepDigits && !cepStatus.ok) {
+    setBad('cep', 'CEP não encontrado');
+  }
+
   const docDigits = onlyDigits(getValue('doc'));
   if (docDigits) {
     const isValid = docDigits.length === 11 
@@ -137,6 +150,62 @@ function validateForm() {
   }
 
   return ok;
+}
+
+/* ==========================================================================
+   3.1 BUSCA DE CEP (ViaCEP) — validação e preenchimento automático
+   ========================================================================== */
+const UFS_ATENDIDAS = ['MA', 'PA'];
+let cepStatus = null;   // { digits, ok, data? }
+let cepRequestId = 0;
+
+async function onCEPChange(maskedValue) {
+  const digits = onlyDigits(maskedValue);
+  const msg = $('m_cep');
+  const reqId = ++cepRequestId;
+
+  cepStatus = null;
+  $('cep').classList.remove('bad');
+  msg.style.color = '';
+  msg.textContent = '';
+
+  if (digits.length < 8) return;
+
+  msg.style.color = 'var(--mut)';
+  msg.textContent = 'Buscando CEP...';
+
+  try {
+    const res = await fetch(`https://viacep.com.br/ws/${digits}/json/`);
+    const data = await res.json();
+    if (reqId !== cepRequestId) return; // resposta antiga, o usuário já mudou o CEP
+
+    if (data.erro) {
+      cepStatus = { digits, ok: false };
+      msg.style.color = '';
+      msg.textContent = 'CEP não encontrado';
+      return;
+    }
+
+    cepStatus = { digits, ok: true, data };
+    msg.textContent = '';
+    msg.style.color = '';
+
+    $('endereco').value = (data.logradouro || '').toUpperCase();
+    $('bairro').value = (data.bairro || '').toUpperCase();
+    $('cidade').value = (data.localidade || '').toUpperCase();
+
+    const uf = (data.uf || '').toUpperCase();
+    $('uf').value = UFS_ATENDIDAS.includes(uf) ? uf : '';
+    $('m_uf').textContent = UFS_ATENDIDAS.includes(uf) ? '' : `Este CEP é de ${uf}. Atendemos somente MA e PA.`;
+
+    $('numero').focus();
+  } catch (e) {
+    if (reqId !== cepRequestId) return;
+    // Sem conexão ou serviço fora do ar: permite preenchimento manual
+    cepStatus = { digits, ok: true };
+    msg.style.color = 'var(--mut)';
+    msg.textContent = 'Não foi possível consultar o CEP. Preencha o endereço manualmente.';
+  }
 }
 
 /* ==========================================================================
@@ -175,9 +244,14 @@ function attachInputEvents() {
 
   $('cep').addEventListener('input', (e) => {
     e.target.value = maskCEP(onlyDigits(e.target.value).slice(0, 8));
+    onCEPChange(e.target.value);
   });
 
-  ['razao_social', 'endereco', 'bairro', 'cidade', 'complemento'].forEach((id) => {
+  $('telefone').addEventListener('input', (e) => {
+    e.target.value = maskPhone(e.target.value);
+  });
+
+  ['razao_social', 'endereco', 'bairro', 'cidade', 'complemento', 'ponto_referencia', 'recebedor'].forEach((id) => {
     const el = $(id);
     if(el) {
       el.addEventListener('blur', (e) => {
@@ -188,6 +262,8 @@ function attachInputEvents() {
 }
 
 function resetForm() {
+  cepStatus = null;
+  cepRequestId++;
   document.querySelectorAll('input, select').forEach((i) => (i.value = ''));
   $('st').textContent = '';
   document.querySelectorAll('.bad').forEach((i) => i.classList.remove('bad'));
@@ -327,6 +403,17 @@ function buildPDF(scaleFactor, logoBase64) {
     ['BAIRRO', getValue('bairro'), 1.5],
     ['CIDADE', getValue('cidade'), 1.5],
     ['ESTADO (UF)', getValue('uf'), 0.8]
+  ]);
+  renderGrid([
+    ['PONTO DE REFERÊNCIA', getValue('ponto_referencia'), 1]
+  ]);
+  y += 1.8 * scaleFactor;
+
+  renderBar('INFORMAÇÕES DO RECEBEDOR');
+  y += 0.8 * scaleFactor;
+  renderGrid([
+    ['RECEBEDOR / PESSOA RESPONSÁVEL', getValue('recebedor'), 2],
+    ['TELEFONE', getValue('telefone'), 1]
   ]);
   y += 1.8 * scaleFactor;
 
