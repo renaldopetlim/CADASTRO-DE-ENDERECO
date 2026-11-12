@@ -506,8 +506,11 @@ function buildPDF(scaleFactor, logoBase64, signer) {
   
   const nomeCliente = getValue('razao_social') || '_________________________';
   const docCliente = getValue('doc') || '_________________________';
+  const isRCA = !!(signer && signer.type === 'RCA');
+  const declNome = isRCA ? signer.name : nomeCliente;
+  const declDoc = isRCA ? signer.doc : docCliente;
   
-  renderParagraph(`Eu, ${nomeCliente}, inscrito(a) sob o CPF/CNPJ nº ${docCliente}, declaro, para todos os fins de direito e perante a São Paulo Distribuidora de Materiais de Construção LTDA, que:`);
+  renderParagraph(`Eu, ${declNome}, inscrito(a) sob o CPF/CNPJ nº ${declDoc}, declaro, para todos os fins de direito e perante a São Paulo Distribuidora de Materiais de Construção LTDA, que:`);
   
   y += 2 * scaleFactor;
   renderParagraph('1. Estou ciente de que o endereço de entrega fornecido no item 1 é diferente do meu endereço constante no cadastro fiscal oficial (Receita Federal/Sintegra).', 8.5, 1.2);
@@ -525,7 +528,6 @@ function buildPDF(scaleFactor, logoBase64, signer) {
   const dataFormatada = dataAtual.toLocaleDateString('pt-BR', optionsDate);
   renderParagraph(`Emitido em: ${dataFormatada}`, 8.5, 2.0, 'italic', COLOR_GRAY);
 
-  const isRCA = !!(signer && signer.type === 'RCA');
   const assNome = isRCA ? `${signer.name} · Código RCA ${signer.code}` : nomeCliente;
   const assDoc = isRCA ? signer.doc : docCliente;
   const assLabel = isRCA
